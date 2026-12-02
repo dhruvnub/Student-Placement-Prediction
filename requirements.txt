@@ -1,15 +1,4 @@
-pandas
-scikit-learn
-mlflow
-fastapi
-uvicorn
-joblib
-pydantic
-python-multipart
-python-dotenv
-azureml-mlflow
-azure-identity
-azure-ai-ml
-dvc
-dvc-azure
-setuptools==68.0.0
+-r requirements-train.txt
+azure-ai-ml==1.35.2
+azure-identity==1.27.1
+dvc[azure]==3.67.1

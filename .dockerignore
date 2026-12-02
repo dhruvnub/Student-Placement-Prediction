@@ -1,0 +1,9 @@
+**
+!Dockerfile
+!requirements-api.txt
+!app.py
+!placement_schema.py
+!ui.html
+!models/
+!models/model.pkl
+!models/metadata.json

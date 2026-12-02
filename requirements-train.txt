@@ -1,0 +1,4 @@
+-r requirements-api.txt
+filelock==3.24.3
+mlflow==3.10.1
+PyYAML==6.0.3

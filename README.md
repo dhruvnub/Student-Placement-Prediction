@@ -1,218 +1,130 @@
 # Student Placement Prediction
 
-A machine learning project built for the MLOps lab that predicts whether a student will get placed based on their academic profile. The goal was to go beyond just training a model — the whole point was to build the infrastructure around it: versioning, automation, deployment, and monitoring.
+A small MLOps project built around one question: given a student’s academic record and experience, what placement probability does the model estimate?
 
----
+The dashboard shows the estimate alongside the model’s evaluation scores. Underneath it, scikit-learn trains the model, DVC tracks the data, MLflow records the experiment, and FastAPI serves predictions.
 
-## Why this project
+![Placement Prediction dashboard showing the training split, model evaluation, and student form](docs/screenshots/dashboard.png)
 
-Placement season is stressful, and most of the time nobody really knows which factors matter most until after the results. This project tries to answer that question using historical data. More importantly, it gave a reason to wire together the entire MLOps stack — Git, DVC, MLflow, Docker, GitHub Actions, Jenkins, FastAPI — into something that actually runs end to end.
+[Run a local demo](#run-a-local-demo) · [See a prediction](#inside-the-dashboard) · [Explore the pipeline](#how-the-pipeline-works)
 
----
+## Inside the dashboard
 
-## The dataset
+Enter seven values and run a prediction. The scorecard shows the model’s estimated probability and flags values outside its training range. Session history keeps the last ten results side by side with the form.
 
-10,000 student records with the following columns:
+![A completed prediction next to the student profile and two recent results](docs/screenshots/prediction.png)
 
-| Column | What it means |
-|--------|--------------|
-| CGPA | Overall GPA on a 10-point scale |
-| Internships | How many internships done |
-| Projects | Number of projects completed |
-| AptitudeTestScore | Score on aptitude test (out of 100) |
-| SoftSkillsRating | Communication and interpersonal rating (1–5) |
-| SSC_Marks | 10th board exam percentage |
-| HSC_Marks | 12th board exam percentage |
-| PlacementStatus | **Target** — Placed or Not Placed |
+<details>
+<summary>Mobile dashboard and API response</summary>
 
----
+<p>
+  <img src="docs/screenshots/mobile.png" alt="Placement dashboard on a phone with the training chart and model metrics" width="290">
+</p>
 
-## Stack
+![FastAPI’s interactive documentation showing a successful POST prediction response](docs/screenshots/api-response.png)
 
-- **Model:** scikit-learn (Random Forest), pandas, numpy, joblib
-- **Experiment tracking:** MLflow
-- **Data versioning:** DVC
-- **API:** FastAPI + Uvicorn
-- **Containerization:** Docker → pushed to Azure Container Registry / GCP Artifact Registry
-- **Orchestration:** Kubernetes (AKS or GKE)
-- **CI/CD:** GitHub Actions, Jenkins
-- **Cloud:** Azure ML, GCP Vertex AI
+</details>
 
----
+Screenshots use the original 10,000-record dataset and example inputs. The recorded run selected Random Forest and passed the `0.75` test-F1 gate.
+
+| Test accuracy | F1 for placed students | ROC AUC |
+| ---: | ---: | ---: |
+| 80.05% | 75.31% | 87.65% |
+
+## Run a local demo
+
+Use Python 3.11. The demo generates 320 synthetic rows, trains a separate model, and needs no Azure account. Its scores describe the synthetic data.
+
+```powershell
+git clone https://github.com/dhruvnub/Student-Placement-Prediction.git
+cd Student-Placement-Prediction
+py -3.11 -m venv .venv
+.venv\Scripts\python.exe -m pip install -r requirements-train.txt
+
+.venv\Scripts\python.exe scripts/make_demo_data.py
+$env:MLFLOW_EXPERIMENT_NAME = 'placement-prediction-demo'
+.venv\Scripts\python.exe train.py --data .demo/students.csv --output-dir .demo/models
+$env:PLACEMENT_MODEL_DIR = '.demo/models'
+.venv\Scripts\python.exe -m uvicorn app:app --reload
+```
+
+Open the [dashboard](http://127.0.0.1:8000) or [interactive API docs](http://127.0.0.1:8000/docs). On macOS or Linux, use `python3.11 -m venv .venv`, replace `.venv\Scripts\python.exe` with `.venv/bin/python`, and set the two environment variables with `export`.
+
+The React dashboard ships prebuilt as `ui.html`. See [frontend development](frontend/README.md) to edit it or rebuild it.
 
 ## How the pipeline works
 
-Training the model is just one step. Here's the full flow:
-
-```
-placementdata.csv
-      │
-     DVC (version the data)
-      │
-  preprocess.py
-      │
-   train.py ──────── MLflow (log params + metrics)
-      │
- placement_model.pkl
-      │
-     DVC (version the model)
-      │
-   app.py (FastAPI)
-      │
-   Dockerfile
-      │
-   Docker image ──── pushed to registry
-      │
-  Kubernetes pod
-      │
-  /predict endpoint
+```text
+Versioned CSV
+    ↓
+Fit and validation ──→ Compare Random Forest and Logistic Regression by F1
+    ↓
+Refit the winner ────→ Measure it on the held-out test set and log to MLflow
+    ↓
+Model and metadata ──→ FastAPI and the dashboard
+    ↓
+Docker image ────────→ Verify inference, then publish and deploy from CI
 ```
 
-Whenever code is pushed to `main`, GitHub Actions re-runs training automatically. Jenkins handles triggering cloud training jobs on GCP Vertex AI separately.
+The default split is roughly 60% fit, 20% validation, and 20% test. Identical feature profiles stay together across the split. The winning model is refit on the fit and validation data before the test is scored. The classifier’s probability and confidence label are estimates and depend on how representative the training data is.
 
-### The 8 experiments
+| File | Responsibility |
+| --- | --- |
+| [train.py](train.py) · [params.yaml](params.yaml) | Train candidates, select a winner, and write the serving artifacts |
+| [dvc.yaml](dvc.yaml) · [dvc.lock](dvc.lock) | Track data, parameters, and artifact versions |
+| [app.py](app.py) · [placement_schema.py](placement_schema.py) | Validate student profiles and serve predictions |
+| [frontend/](frontend/) | React, GSAP, Lenis, Motion for React, and adapted React Bits components |
+| [GitHub Actions](.github/workflows/deploy.yml) · [Jenkinsfile](Jenkinsfile) | Test, train, and verify the image before publishing |
 
-| # | What was done |
-|---|---------------|
-| 1 | Set up Git repo + conda env + connected to Azure ML workspace |
-| 2 | GitHub Actions workflow to retrain on every push |
-| 3 | Jenkins job that triggers training on GCP Vertex AI |
-| 4 | FastAPI app with a `/predict` endpoint, tested locally with Uvicorn |
-| 5 | Dockerized the API and deployed to Kubernetes (AKS) |
-| 6 | MLflow tracking — params, metrics, and model artifacts logged per run |
-| 7 | DVC set up for the dataset and model file, remote on Azure Blob |
-| 8 | MLflow Model Registry — versioned the model and promoted to Production |
+<details>
+<summary>Train with the versioned dataset</summary>
 
----
+Use a fresh terminal so the demo environment variables are unset. Install `requirements.txt` in your virtual environment to add DVC and Azure support. In an activated environment, run:
 
-## Results
-
-Random Forest with 200 estimators came out on top across runs. Tracked everything through MLflow so the comparison was easy.
-
-```
-Run 1   n_estimators=50    accuracy=0.861
-Run 2   n_estimators=100   accuracy=0.872
-Run 3   n_estimators=200   accuracy=0.879   ← registered as Production
+```console
+dvc pull data/placementdata.csv.dvc
+dvc repro
+mlflow ui --backend-store-uri sqlite:///mlflow.db
 ```
 
-CGPA, AptitudeTestScore, and Internships turned out to be the most important features. SSC and HSC marks mattered less than expected.
+DVC needs authorized access to the Azure Blob remote. Set `AZURE_STORAGE_CONNECTION_STRING` through your shell or CI secret store. If storage has moved, set the remote URL in your local DVC config with `dvc remote modify --local azureblob url azure://CONTAINER/PREFIX`. If you already have an authorized copy of the tracked CSV, put it at `data/placementdata.csv` and run `dvc repro`.
 
----
+The trainer writes `models/model.pkl` and `models/metadata.json`. New experiments use local SQLite by default. The committed `mlruns/` directory holds historical runs.
 
-## Running it locally
+</details>
 
-**Requirements:** Python 3.10, Conda, Docker, Git
+## API and deployment
 
-```bash
-# Clone
-git clone https://github.com/your-username/student-placement-mlops.git
-cd student-placement-mlops
+| Endpoint | What it returns |
+| --- | --- |
+| `GET /live` · `GET /health` | Process liveness and model readiness. Readiness returns HTTP 503 until the model is usable. |
+| `GET /model/info` | The loaded model’s metadata and evaluation |
+| `POST /predict` | The label, placement probability, confidence, model type, and training run ID |
+| `POST /predict/batch` | Predictions for up to 500 profiles in a `students` array |
 
-# Environment
-conda create -n placement-env python=3.10
-conda activate placement-env
-pip install -r requirements.txt
+After training the versioned dataset, build the serving image and verify a real prediction:
 
-# Pull data
-dvc pull
-
-# Train
-python src/train.py
-
-# Check runs in MLflow
-mlflow ui
-# → http://localhost:5000
-
-# Start the API
-uvicorn api.app:app --reload
-# → http://localhost:8000/docs
-```
-
-**Test the API:**
-
-```bash
-curl -X POST "http://localhost:8000/predict" \
-  -H "Content-Type: application/json" \
-  -d '{
-    "CGPA": 8.5,
-    "Internships": 2,
-    "Projects": 3,
-    "AptitudeTestScore": 78,
-    "SoftSkillsRating": 4.2,
-    "SSC_Marks": 85,
-    "HSC_Marks": 80
-  }'
-```
-
-```json
-{ "placed": true, "probability": 0.874 }
-```
-
-**Docker:**
-
-```bash
+```console
 docker build -t placement-api .
-docker run -p 8000:8000 placement-api
+docker run --rm -p 127.0.0.1:8000:8000 placement-api
 ```
 
----
+In a second terminal, run `python scripts/verify_deployment.py --url http://127.0.0.1:8000`. It checks that readiness and the prediction both report the expected run ID.
 
-## Folder structure
+GitHub Actions runs tests on pushes to `main` and on pull requests. Dispatch **Placement MLOps Pipeline** to train, check F1, test the image, publish to Azure Container Registry, and verify the Azure App Service deployment. Jenkins can run the training and image checks on a Windows agent. Both workflows can submit a separate Azure ML experiment.
 
-```
-student-placement-mlops/
-├── data/
-│   └── placementdata.csv
-├── src/
-│   ├── preprocess.py
-│   ├── train.py
-│   └── predict.py
-├── api/
-│   └── app.py
-├── models/
-│   └── placement_model.pkl
-├── notebooks/
-│   └── EDA.ipynb
-├── .github/
-│   └── workflows/
-│       └── train.yml
-├── Jenkinsfile
-├── Dockerfile
-├── dvc.yaml
-├── requirements.txt
-└── README.md
+<details>
+<summary>Cloud configuration</summary>
+
+Set the GitHub secrets `AZURE_STORAGE_CONNECTION_STRING`, `ACR_LOGIN_SERVER`, `ACR_USERNAME`, `ACR_PASSWORD`, `AZURE_CLIENT_ID`, `AZURE_CLIENT_SECRET`, `AZURE_TENANT_ID`, `AZURE_SUBSCRIPTION_ID`, and `AZURE_RESOURCE_GROUP`. Optional repository variables `DVC_REMOTE_URL` and `AZURE_WEBAPP_NAME` select the storage location and app. The optional Azure ML experiment also uses `AZURE_ML_WORKSPACE`. For local Azure ML submission options, run `python azure_ml_job.py --help`.
+
+</details>
+
+## Tests
+
+```console
+python -m pip install -r requirements-train.txt httpx2==2.14.0
+python -m unittest discover -s tests -v
 ```
 
----
-
-## Sample outputs
-
-**MLflow registry after 3 runs:**
-```
-StudentPlacementModel
-  v1  →  Staging
-  v2  →  Staging
-  v3  →  Production
-```
-
-**GitHub Actions on push:**
-```
-✓  Set up Python
-✓  Install dependencies
-✓  Run train.py
-✓  Model logged to MLflow
-```
-
-**DVC after data changes:**
-```
-$ dvc status
-data/placementdata.csv: modified
-$ dvc add data/placementdata.csv && dvc push
-```
-
----
-
-## About
-
-Built as part of the MLOps Lab — [Your College Name]  
-[Your Name] | 2025–26
+The suite covers training and selection, input validation, batch predictions, missing and corrupt artifacts, and the stale-deployment check.

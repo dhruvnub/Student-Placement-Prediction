@@ -1,22 +1,18 @@
-# Dockerfile — Experiment 5: Containerize API
-# Build: docker build -t placement-api .
-# Run:   docker run -p 8000:8000 placement-api
-# Push:  docker push placementmlops.azurecr.io/placement-api:latest
-
-FROM python:3.10-slim
+FROM python:3.11-slim
 
 WORKDIR /app
+ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
 
-COPY requirements.txt .
-RUN pip install --no-cache-dir -r requirements.txt
+COPY requirements-api.txt .
+RUN pip install --no-cache-dir -r requirements-api.txt
 
-COPY app.py .
-COPY ui.html .
-COPY models/ ./models/
+COPY app.py placement_schema.py ui.html ./
+COPY models/model.pkl models/metadata.json ./models/
 
+USER 10001:10001
 EXPOSE 8000
 
-HEALTHCHECK --interval=30s --timeout=10s --retries=3 \
-    CMD curl -f http://localhost:8000/health || exit 1
+HEALTHCHECK --interval=30s --timeout=5s --start-period=15s --retries=3 \
+    CMD ["python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3).close()"]
 
-CMD ["uvicorn", "app:app", "--host", "0.0.0.0", "--port", "8000", "--workers", "2"]
+CMD ["python", "-m", "uvicorn", "app:app", "--host", "0.0.0.0", "--port", "8000"]

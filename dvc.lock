@@ -7,16 +7,39 @@ stages:
       hash: md5
       md5: bef174f228447cba7fae498efcbbd369
       size: 354055
+    - path: placement_schema.py
+      hash: md5
+      md5: ecec82c2218adf6757066fa8acadb3b2
+      size: 664
+    - path: requirements-api.txt
+      hash: md5
+      md5: 9dfd5c5fb47ab4f842257a871b7eb9ca
+      size: 125
+    - path: requirements-train.txt
+      hash: md5
+      md5: edcbfcfa01f399f3a34499d6dd2185e7
+      size: 70
     - path: train.py
       hash: md5
-      md5: 95cc4a8c99feebd7a838f65b2ee4fa0c
-      size: 3884
+      md5: 9223bbee3c69f50520b2e7beaa13a2f9
+      size: 7411
+    params:
+      params.yaml:
+        model:
+          n_estimators: 150
+          max_depth: 8
+          random_state: 42
+          logistic_c: 1.0
+          logistic_max_iter: 500
+        split:
+          validation_size: 0.2
+          test_size: 0.2
     outs:
     - path: models/metadata.json
       hash: md5
-      md5: ddb28a80c0cdd9f8785495e098534277
-      size: 392
+      md5: e3658b162ff99416d3da10777b7de6df
+      size: 1576
     - path: models/model.pkl
       hash: md5
-      md5: dcb476028fa64c1fe2011a583671bc63
-      size: 1263
+      md5: 2a10f480257102ed13631f283097a964
+      size: 1371501
